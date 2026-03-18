@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>MD2HTML — Markdown 转 HTML 渲染器</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📝</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 顶部导航 -->
+  <header class="header">
+    <div class="header-inner">
+      <div class="logo">
+        <span class="logo-icon">📝</span>
+        <span class="logo-text">MD<span class="logo-accent">2</span>HTML</span>
+      </div>
+      <p class="tagline">Markdown → HTML 一键渲染</p>
+    </div>
+  </header>
+
+  <!-- 主内容 -->
+  <main class="main">
+    <!-- 左侧：输入区 -->
+    <section class="panel panel-input">
+      <div class="panel-header">
+        <div class="panel-tabs">
+          <button class="tab active" data-tab="paste" id="tabPaste">
+            <span class="tab-icon">✏️</span> 粘贴内容
+          </button>
+          <button class="tab" data-tab="upload" id="tabUpload">
+            <span class="tab-icon">📁</span> 上传文件
+          </button>
+        </div>
+        <button class="btn-clear" id="btnClear" title="清空">✕ 清空</button>
+      </div>
+
+      <!-- 粘贴模式 -->
+      <div class="tab-content active" id="contentPaste">
+        <textarea id="mdInput" placeholder="在此粘贴 Markdown 内容...&#10;&#10;支持标题、表格、列表、代码块、Mermaid 图表、GitHub Alerts 等全部语法"></textarea>
+      </div>
+
+      <!-- 上传模式 -->
+      <div class="tab-content" id="contentUpload">
+        <div class="dropzone" id="dropzone">
+          <div class="dropzone-icon">📄</div>
+          <p class="dropzone-title">拖拽 .md 文件到此处</p>
+          <p class="dropzone-sub">或点击选择文件</p>
+          <input type="file" id="fileInput" accept=".md,.markdown,.txt" hidden>
+        </div>
+        <div class="file-info" id="fileInfo" style="display:none">
+          <span class="file-badge">📄</span>
+          <span id="fileName"></span>
+          <span id="fileSize"></span>
+          <button class="btn-remove" id="btnRemoveFile">✕</button>
+        </div>
+      </div>
+
+      <!-- 转换按钮 -->
+      <div class="action-bar">
+        <div class="stats" id="stats"></div>
+        <button class="btn-convert" id="btnConvert" disabled>
+          <span class="btn-icon">⚡</span> 开始转换
+        </button>
+      </div>
+    </section>
+
+    <!-- 右侧：预览/下载区 -->
+    <section class="panel panel-output">
+      <div class="panel-header">
+        <div class="panel-tabs">
+          <button class="tab active" data-tab="preview" id="tabPreview">
+            <span class="tab-icon">👁</span> 预览
+          </button>
+          <button class="tab" data-tab="source" id="tabSource">
+            <span class="tab-icon">📋</span> 源码
+          </button>
+        </div>
+        <div class="btn-group">
+          <button class="btn-download" id="btnDownload" disabled>
+            <span class="btn-icon">⬇</span> 下载 HTML
+          </button>
+          <button class="btn-download btn-word" id="btnDownloadWord" disabled>
+            <span class="btn-icon">📄</span> 导出 Word
+          </button>
+        </div>
+      </div>
+
+      <!-- 预览 -->
+      <div class="tab-content active" id="contentPreview">
+        <div class="preview-empty" id="previewEmpty">
+          <div class="empty-icon">🚀</div>
+          <p class="empty-title">等待转换</p>
+          <p class="empty-sub">在左侧输入 Markdown 内容或上传文件，<br>点击"开始转换"生成精美 HTML</p>
+        </div>
+        <iframe id="previewFrame" style="display:none"></iframe>
+      </div>
+
+      <!-- 源码 -->
+      <div class="tab-content" id="contentSource">
+        <textarea id="htmlSource" readonly placeholder="转换后的 HTML 源码将显示在这里..."></textarea>
+      </div>
+    </section>
+  </main>
+
+  <!-- 底部 -->
+  <footer class="footer">
+    <p>MD2HTML — 支持 Mermaid 图表 · GitHub Alerts · 暗色主题 · 响应式布局 · 打印优化</p>
+  </footer>
+
+  <script src="converter.js"></script>
+  <script src="word-exporter.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

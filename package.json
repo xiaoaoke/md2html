@@ -1,0 +1,9 @@
+{
+  "name": "md2html",
+  "version": "1.0.0",
+  "description": "Markdown → HTML 在线渲染工具",
+  "scripts": {
+    "dev": "npx -y serve . -p 3001 -s",
+    "start": "npx -y serve . -p 3001 -s"
+  }
+}
