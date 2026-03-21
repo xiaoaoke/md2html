@@ -13,7 +13,7 @@ window.WordExporter = (function() {
   function inline(t) {
     t = t.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<p style="text-align:center"><img src="$2" alt="$1" style="max-width:100%"/></p>');
     t = t.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" style="color:#2563eb;">$1</a>');
-    t = t.replace(/`([^`]+)`/g, '<span style="background:#f1f5f9;color:#e11d48;padding:1px 4px;border-radius:3px;font-family:Consolas,monospace;font-size:0.9em;">$1</span>');
+    t = t.replace(/`([^`]+)`/g, '<span style="color:#e11d48;font-family:Consolas,monospace;font-size:0.9em;">$1</span>');
     t = t.replace(/\*\*\*(.+?)\*\*\*/g, '<b><i>$1</i></b>');
     t = t.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
     t = t.replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/g, '<i>$1</i>');
@@ -31,10 +31,9 @@ window.WordExporter = (function() {
     });
     h += '</tr></thead><tbody>';
     rows.forEach(function(r,ri){
-      var bg = ri%2===0 ? '#f8fafc' : '#eff6ff';
       h += '<tr>';
       r.forEach(function(c){
-        h += '<td style="padding:6px 12px;border:1px solid #cbd5e1;background:'+bg+';">'+inline(c)+'</td>';
+        h += '<td style="padding:6px 12px;border:1px solid #cbd5e1;">'+inline(c)+'</td>';
       });
       h += '</tr>';
     });
@@ -60,9 +59,9 @@ window.WordExporter = (function() {
     if(rest) content.push(rest);
     for(var i=1;i<lines.length;i++) content.push(lines[i].replace(/^>\s?/,''));
     var body = content.map(inline).join('<br/>');
-    return '<div style="border-left:4px solid '+s.bd+';background:'+s.bg+';padding:12px 16px;margin:12px 0;border-radius:0 6px 6px 0;">'+
+    return '<table style="width:100%;border-collapse:collapse;margin:12px 0;"><tr><td style="width:4px;border:none;padding:0;"><div style="width:4px;min-height:20px;background-color:'+s.bd+';"></div></td><td style="border:none;padding:8px 16px;">'+
       '<p style="margin:0 0 4px 0;font-weight:bold;color:'+s.bd+';">'+s.icon+' '+s.title+'</p>'+
-      '<p style="margin:0;color:#334155;">'+body+'</p></div>';
+      '<p style="margin:0;color:#334155;">'+body+'</p></td></tr></table>';
   }
 
   // 主转换（Word HTML 版本）
@@ -92,7 +91,7 @@ window.WordExporter = (function() {
         while(i<lines.length && !/^```\s*$/.test(lines[i].trimEnd())) { code.push(lines[i]); i++; }
         i++;
         if(lang==='mermaid') {
-          out.push('<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:16px;margin:12px 0;text-align:center;color:#64748b;">');
+          out.push('<div style="border:1px solid #e2e8f0;padding:16px;margin:12px 0;text-align:center;color:#64748b;">');
           out.push('<p style="margin:0;font-style:italic;">📊 Mermaid 图表（请在 HTML 版本中查看）</p>');
           out.push('</div>');
         } else {
@@ -119,7 +118,7 @@ window.WordExporter = (function() {
         var blines = [tr]; i++;
         while(i<lines.length && /^>/.test(lines[i].trimEnd())) { blines.push(lines[i].trimEnd()); i++; }
         var ct = blines.map(function(l){return inline(l.replace(/^>\s?/,''));}).join('<br/>');
-        out.push('<blockquote style="border-left:3px solid #818cf8;padding:8px 16px;margin:12px 0;color:#64748b;background:#f5f3ff;border-radius:0 6px 6px 0;">'+ct+'</blockquote>');
+        out.push('<table style="width:100%;border-collapse:collapse;margin:12px 0;"><tr><td style="width:3px;border:none;padding:0;"><div style="width:3px;min-height:16px;background-color:#818cf8;"></div></td><td style="border:none;padding:8px 16px;color:#64748b;">'+ct+'</td></tr></table>');
         continue;
       }
 
@@ -178,7 +177,7 @@ window.WordExporter = (function() {
   // 生成目录（Word 版本）
   function buildToc(items) {
     if(!items.length) return '';
-    var h = '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:20px;margin:20px 0;">';
+    var h = '<div style="border:1px solid #e2e8f0;padding:20px;margin:20px 0;">';
     h += '<p style="color:#1e40af;font-size:14pt;font-weight:bold;margin:0 0 12px 0;">📑 目录</p>';
     h += '<ol style="padding-left:20px;margin:0;">';
     items.forEach(function(it){
