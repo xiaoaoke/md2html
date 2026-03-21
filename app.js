@@ -210,16 +210,22 @@
     showToast('⬇️ 已下载: ' + name);
   });
 
-  // ─── Word 下载 ───
-  btnDownloadWord.addEventListener('click', function() {
+  // ─── Word 下载（异步，支持 Mermaid 图表渲染）───
+  btnDownloadWord.addEventListener('click', async function() {
     if (!currentMd) return;
+    btnDownloadWord.disabled = true;
+    btnDownloadWord.querySelector('.btn-icon').textContent = '⏳';
+    showToast('📊 正在渲染 Mermaid 图表为图片...');
     try {
-      var result = WordExporter.download(currentMd, currentTitle || undefined);
-      showToast('📄 Word 已导出: ' + result.title + '.doc');
+      var result = await WordExporter.download(currentMd, currentTitle || undefined);
+      var mermaidMsg = result.stats.mermaid > 0 ? ' (含 ' + result.stats.mermaid + ' 个图表)' : '';
+      showToast('📄 Word 已导出: ' + result.title + '.doc' + mermaidMsg);
     } catch(e) {
       showToast('❌ Word 导出失败: ' + e.message);
       console.error(e);
     }
+    btnDownloadWord.disabled = false;
+    btnDownloadWord.querySelector('.btn-icon').textContent = '📄';
   });
 
   // ─── 全局拖拽（到任何位置都能上传）───

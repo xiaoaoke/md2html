@@ -1,7 +1,8 @@
 /**
  * word-exporter.js — Markdown → Word (.doc) 导出模块
  * 使用 Word-compatible HTML + XML namespace 生成 .doc 文件
- * 零依赖，浏览器端直接运行
+ * Mermaid 图表会先渲染为 SVG → PNG 图片再嵌入 Word
+ * 零依赖（需页面已加载 Mermaid CDN），浏览器端直接运行
  */
 window.WordExporter = (function() {
 
@@ -9,7 +10,7 @@ window.WordExporter = (function() {
     return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
 
-  // 行内格式（Word 版本 - 无 CSS class，用内联样式）
+  // 行内格式（Word 版本）
   function inline(t) {
     t = t.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<p style="text-align:center"><img src="$2" alt="$1" style="max-width:100%"/></p>');
     t = t.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" style="color:#2563eb;">$1</a>');
@@ -20,7 +21,7 @@ window.WordExporter = (function() {
     return t;
   }
 
-  // 表格（Word 内联样式）
+  // 表格
   function table(lines) {
     var hdr = lines[0].replace(/^\||\|$/g,'').split('|').map(function(c){return c.trim();});
     var rows = lines.slice(2).map(function(l){return l.replace(/^\||\|$/g,'').split('|').map(function(c){return c.trim();});});
@@ -41,13 +42,13 @@ window.WordExporter = (function() {
     return h;
   }
 
-  // Alert 样式（Word 内联）
+  // Alerts
   var ALERTS = {
-    NOTE:      {icon:'ℹ️',  bd:'#3b82f6', bg:'#eff6ff', title:'NOTE'},
-    TIP:       {icon:'💡', bd:'#22c55e', bg:'#f0fdf4', title:'TIP'},
-    IMPORTANT: {icon:'❗', bd:'#8b5cf6', bg:'#f5f3ff', title:'IMPORTANT'},
-    WARNING:   {icon:'⚠️',  bd:'#f59e0b', bg:'#fffbeb', title:'WARNING'},
-    CAUTION:   {icon:'🔴', bd:'#ef4444', bg:'#fef2f2', title:'CAUTION'}
+    NOTE:      {icon:'ℹ️',  bd:'#3b82f6', title:'NOTE'},
+    TIP:       {icon:'💡', bd:'#22c55e', title:'TIP'},
+    IMPORTANT: {icon:'❗', bd:'#8b5cf6', title:'IMPORTANT'},
+    WARNING:   {icon:'⚠️',  bd:'#f59e0b', title:'WARNING'},
+    CAUTION:   {icon:'🔴', bd:'#ef4444', title:'CAUTION'}
   };
 
   function alertBlock(lines) {
@@ -64,10 +65,88 @@ window.WordExporter = (function() {
       '<p style="margin:0;color:#334155;">'+body+'</p></td></tr></table>';
   }
 
-  // 主转换（Word HTML 版本）
+  // ─── SVG → PNG 转换 ───
+  function svgToPng(svgText, scale) {
+    scale = scale || 2;
+    return new Promise(function(resolve, reject) {
+      // 创建临时 div 获取 SVG 尺寸
+      var tmp = document.createElement('div');
+      tmp.innerHTML = svgText;
+      var svgEl = tmp.querySelector('svg');
+      if (!svgEl) { reject(new Error('无法解析 SVG')); return; }
+
+      // 获取尺寸
+      var w = parseFloat(svgEl.getAttribute('width')) || svgEl.viewBox.baseVal.width || 800;
+      var h = parseFloat(svgEl.getAttribute('height')) || svgEl.viewBox.baseVal.height || 400;
+
+      // 确保有 viewBox
+      if (!svgEl.getAttribute('viewBox')) {
+        svgEl.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+      }
+
+      // 设置白色背景
+      var rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      rect.setAttribute('width', '100%');
+      rect.setAttribute('height', '100%');
+      rect.setAttribute('fill', '#ffffff');
+      svgEl.insertBefore(rect, svgEl.firstChild);
+
+      // 转为 data URL
+      var svgData = new XMLSerializer().serializeToString(svgEl);
+      var svgBlob = new Blob([svgData], {type: 'image/svg+xml;charset=utf-8'});
+      var url = URL.createObjectURL(svgBlob);
+
+      var img = new Image();
+      img.onload = function() {
+        var canvas = document.createElement('canvas');
+        canvas.width = w * scale;
+        canvas.height = h * scale;
+        var ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.onerror = function() {
+        URL.revokeObjectURL(url);
+        reject(new Error('SVG 转 PNG 失败'));
+      };
+      img.src = url;
+    });
+  }
+
+  // ─── Mermaid 渲染 ───
+  var mermaidId = 0;
+  function renderMermaid(code) {
+    return new Promise(function(resolve) {
+      if (typeof mermaid === 'undefined') {
+        resolve(null); // Mermaid 未加载，返回 null
+        return;
+      }
+      var id = 'word-mermaid-' + (mermaidId++);
+      try {
+        // Mermaid v10+ API
+        if (mermaid.render) {
+          mermaid.render(id, code).then(function(result) {
+            resolve(result.svg);
+          }).catch(function() {
+            resolve(null);
+          });
+        } else {
+          resolve(null);
+        }
+      } catch(e) {
+        resolve(null);
+      }
+    });
+  }
+
+  // ─── 主转换 ───
   function convertForWord(md) {
     var lines = md.split('\n'), out = [], toc = [];
     var hCount = 0, inList = false, listType = '';
+    var mermaidBlocks = []; // 收集 mermaid 代码块及其占位符
 
     function closeList() {
       if(inList) { out.push(listType==='ol'?'</ol>':'</ul>'); inList = false; }
@@ -91,9 +170,10 @@ window.WordExporter = (function() {
         while(i<lines.length && !/^```\s*$/.test(lines[i].trimEnd())) { code.push(lines[i]); i++; }
         i++;
         if(lang==='mermaid') {
-          out.push('<div style="border:1px solid #e2e8f0;padding:16px;margin:12px 0;text-align:center;color:#64748b;">');
-          out.push('<p style="margin:0;font-style:italic;">📊 Mermaid 图表（请在 HTML 版本中查看）</p>');
-          out.push('</div>');
+          // 插入占位符，稍后异步替换为图片
+          var placeholder = '<!--MERMAID_PLACEHOLDER_' + mermaidBlocks.length + '-->';
+          mermaidBlocks.push(code.join('\n'));
+          out.push(placeholder);
         } else {
           out.push('<pre style="background:#1e293b;color:#e2e8f0;padding:16px;border-radius:8px;margin:12px 0;font-family:Consolas,\'Courier New\',monospace;font-size:9pt;line-height:1.6;overflow-x:auto;white-space:pre-wrap;">');
           out.push(esc(code.join('\n')));
@@ -171,10 +251,10 @@ window.WordExporter = (function() {
     }
     closeList();
 
-    return { html: out.join('\n'), toc: toc, headings: hCount };
+    return { html: out.join('\n'), toc: toc, headings: hCount, mermaidBlocks: mermaidBlocks };
   }
 
-  // 生成目录（Word 版本）
+  // 目录
   function buildToc(items) {
     if(!items.length) return '';
     var h = '<div style="border:1px solid #e2e8f0;padding:20px;margin:20px 0;">';
@@ -187,8 +267,8 @@ window.WordExporter = (function() {
     return h+'</ol></div>';
   }
 
-  // 生成完整 Word HTML
-  function generateWord(markdown, title) {
+  // ─── 异步生成 Word HTML（含 Mermaid 图片渲染）───
+  async function generateWord(markdown, title) {
     var result = convertForWord(markdown);
     var tocHtml = buildToc(result.toc);
     var today = new Date().toISOString().split('T')[0];
@@ -198,7 +278,54 @@ window.WordExporter = (function() {
       title = tm ? tm[1].replace(/[*_`]/g,'') : '文档';
     }
 
-    // Word 兼容 HTML — 包含 Word XML 命名空间
+    // 初始化 Mermaid
+    if (typeof mermaid !== 'undefined' && result.mermaidBlocks.length > 0) {
+      try {
+        mermaid.initialize({
+          startOnLoad: false,
+          theme: 'default',
+          themeVariables: {
+            primaryColor: '#dbeafe',
+            primaryTextColor: '#1e293b',
+            primaryBorderColor: '#3b82f6',
+            lineColor: '#64748b',
+            secondaryColor: '#f0f9ff',
+            tertiaryColor: '#f8fafc',
+            fontFamily: 'Microsoft YaHei, PingFang SC, sans-serif'
+          }
+        });
+      } catch(e) { /* ignore init errors */ }
+    }
+
+    // 异步渲染所有 Mermaid 图表
+    var bodyHtml = result.html;
+    for (var idx = 0; idx < result.mermaidBlocks.length; idx++) {
+      var mermaidCode = result.mermaidBlocks[idx];
+      var placeholder = '<!--MERMAID_PLACEHOLDER_' + idx + '-->';
+      var imgTag = '';
+
+      try {
+        var svgText = await renderMermaid(mermaidCode);
+        if (svgText) {
+          var pngDataUrl = await svgToPng(svgText, 2);
+          imgTag = '<div style="text-align:center;margin:16px 0;">' +
+            '<img src="' + pngDataUrl + '" style="max-width:100%;border:1px solid #e2e8f0;" />' +
+            '</div>';
+        }
+      } catch(e) {
+        console.warn('Mermaid 图表渲染失败:', e);
+      }
+
+      // 如果渲染失败，显示备选提示
+      if (!imgTag) {
+        imgTag = '<div style="border:1px solid #e2e8f0;padding:16px;margin:12px 0;text-align:center;color:#64748b;">' +
+          '<p style="margin:0;font-style:italic;">📊 Mermaid 图表（渲染失败，请在 HTML 版本中查看）</p></div>';
+      }
+
+      bodyHtml = bodyHtml.replace(placeholder, imgTag);
+    }
+
+    // 组装完整 Word HTML
     var html =
       '<html xmlns:o="urn:schemas-microsoft-com:office:office" '+
       'xmlns:w="urn:schemas-microsoft-com:office:word" '+
@@ -216,13 +343,12 @@ window.WordExporter = (function() {
       '  pre { page-break-inside: avoid; }\n'+
       '</style>\n'+
       '</head>\n<body>\n'+
-      // 标题区
       '<div style="text-align:center;padding:40px 0 30px 0;border-bottom:3px solid #3b82f6;margin-bottom:24px;">\n'+
       '  <h1 style="font-size:26pt;color:#1e3a5f;margin:0 0 8px 0;letter-spacing:1px;">'+esc(title)+'</h1>\n'+
       '  <p style="color:#94a3b8;font-size:11pt;margin:0;">文档渲染 · '+today+'</p>\n'+
       '</div>\n'+
       tocHtml + '\n' +
-      result.html + '\n' +
+      bodyHtml + '\n' +
       '<hr style="border:none;border-top:2px solid #e2e8f0;margin:30px 0;"/>\n' +
       '<p style="text-align:center;color:#94a3b8;font-size:9pt;">'+esc(title)+' · 渲染于 '+today+'</p>\n'+
       '</body>\n</html>';
@@ -230,13 +356,13 @@ window.WordExporter = (function() {
     return {
       html: html,
       title: title,
-      stats: { headings: result.headings, tocItems: result.toc.length }
+      stats: { headings: result.headings, tocItems: result.toc.length, mermaid: result.mermaidBlocks.length }
     };
   }
 
-  // 下载 Word 文件
-  function download(markdown, title) {
-    var result = generateWord(markdown, title);
+  // ─── 异步下载 ───
+  async function download(markdown, title) {
+    var result = await generateWord(markdown, title);
     var blob = new Blob(['\ufeff' + result.html], { type: 'application/msword;charset=utf-8' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');

@@ -108,6 +108,13 @@
     <p>MD2HTML — 支持 Mermaid 图表 · GitHub Alerts · 暗色主题 · 响应式布局 · 打印优化</p>
   </footer>
 
+  <!-- Mermaid CDN（用于 Word 导出时渲染图表） -->
+  <script src="https://unpkg.com/mermaid@10/dist/mermaid.min.js"></script>
+  <script>
+    if (typeof mermaid !== 'undefined') {
+      mermaid.initialize({ startOnLoad: false, theme: 'default' });
+    }
+  </script>
   <script src="converter.js"></script>
   <script src="word-exporter.js"></script>
   <script src="app.js"></script>
