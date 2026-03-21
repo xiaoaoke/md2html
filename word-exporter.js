@@ -297,32 +297,28 @@ window.WordExporter = (function() {
       } catch(e) { /* ignore init errors */ }
     }
 
-    // 异步渲染所有 Mermaid 图表
+    // 并行渲染所有 Mermaid 图表（大幅提升速度）
     var bodyHtml = result.html;
-    for (var idx = 0; idx < result.mermaidBlocks.length; idx++) {
-      var mermaidCode = result.mermaidBlocks[idx];
-      var placeholder = '<!--MERMAID_PLACEHOLDER_' + idx + '-->';
-      var imgTag = '';
-
-      try {
-        var svgText = await renderMermaid(mermaidCode);
-        if (svgText) {
-          var pngDataUrl = await svgToPng(svgText, 2);
-          imgTag = '<div style="text-align:center;margin:16px 0;">' +
-            '<img src="' + pngDataUrl + '" style="max-width:100%;border:1px solid #e2e8f0;" />' +
-            '</div>';
-        }
-      } catch(e) {
-        console.warn('Mermaid 图表渲染失败:', e);
-      }
-
-      // 如果渲染失败，显示备选提示
-      if (!imgTag) {
-        imgTag = '<div style="border:1px solid #e2e8f0;padding:16px;margin:12px 0;text-align:center;color:#64748b;">' +
-          '<p style="margin:0;font-style:italic;">📊 Mermaid 图表（渲染失败，请在 HTML 版本中查看）</p></div>';
-      }
-
-      bodyHtml = bodyHtml.replace(placeholder, imgTag);
+    if (result.mermaidBlocks.length > 0) {
+      var renderTasks = result.mermaidBlocks.map(function(code, idx) {
+        return (async function() {
+          try {
+            var svgText = await renderMermaid(code);
+            if (svgText) {
+              var pngDataUrl = await svgToPng(svgText, 1.5);
+              return '<div style="text-align:center;margin:16px 0;">' +
+                '<img src="' + pngDataUrl + '" style="max-width:100%;border:1px solid #e2e8f0;" />' +
+                '</div>';
+            }
+          } catch(e) { console.warn('Mermaid #' + idx + ' 渲染失败:', e); }
+          return '<div style="border:1px solid #e2e8f0;padding:16px;margin:12px 0;text-align:center;color:#64748b;">' +
+            '<p style="margin:0;font-style:italic;">📊 Mermaid 图表（渲染失败，请在 HTML 版本中查看）</p></div>';
+        })();
+      });
+      var imgTags = await Promise.all(renderTasks);
+      imgTags.forEach(function(tag, idx) {
+        bodyHtml = bodyHtml.replace('<!--MERMAID_PLACEHOLDER_' + idx + '-->', tag);
+      });
     }
 
     // 组装完整 Word HTML
