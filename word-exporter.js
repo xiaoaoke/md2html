@@ -69,7 +69,9 @@ window.WordExporter = (function() {
     });
   }
 
-  // ─── SVG → PNG（保持原始比例） ───
+  // ─── SVG → PNG（固定输出宽度 600px，适配 Word A4 页面） ───
+  var MAX_IMG_WIDTH = 600;
+
   function svgToPng(svgText) {
     return new Promise(function(resolve, reject) {
       // 挂载到 DOM 获取真实渲染尺寸
@@ -90,29 +92,36 @@ window.WordExporter = (function() {
         vbH = parseFloat(parts[3]);
       }
 
-      // 获取实际渲染尺寸，最小宽度 900px
+      // 获取实际渲染尺寸
       var bbox = svgEl.getBoundingClientRect();
-      var realW = Math.max(bbox.width || vbW || 680, 680);
-      var realH = bbox.height || vbH || 400;
+      var srcW = bbox.width || vbW || 600;
+      var srcH = bbox.height || vbH || 400;
 
-      // 按 viewBox 宽高比校正高度
+      // 按 viewBox 宽高比校正
       if (vbW && vbH && vbW > 0 && vbH > 0) {
-        var aspect = vbW / vbH;
-        realH = realW / aspect;
+        srcH = srcW * (vbH / vbW);
       }
 
       document.body.removeChild(container);
 
-      // 设置 SVG 为固定尺寸 + 白底
+      // 计算输出尺寸：宽度固定 600px，高度等比缩放
+      var outW = MAX_IMG_WIDTH;
+      var outH = Math.round(srcH * (outW / srcW));
+
+      // 用较大的 SVG 渲染尺寸来保证清晰度
+      var renderW = outW * 2;
+      var renderH = outH * 2;
+
       var tmp2 = document.createElement('div');
       tmp2.innerHTML = svgText;
       var svgEl2 = tmp2.querySelector('svg');
-      svgEl2.setAttribute('width', realW);
-      svgEl2.setAttribute('height', realH);
+      svgEl2.setAttribute('width', renderW);
+      svgEl2.setAttribute('height', renderH);
       if (!svgEl2.getAttribute('viewBox') && vbW && vbH) {
         svgEl2.setAttribute('viewBox', '0 0 ' + vbW + ' ' + vbH);
       }
 
+      // 白底
       var rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
       rect.setAttribute('width', '100%');
       rect.setAttribute('height', '100%');
@@ -122,19 +131,16 @@ window.WordExporter = (function() {
       var svgData = new XMLSerializer().serializeToString(svgEl2);
       var url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgData);
 
-      var scale = 2.5;
-      var canvasW = Math.round(realW * scale);
-      var canvasH = Math.round(realH * scale);
-
       var img = new Image();
       img.onload = function() {
+        // 最终 Canvas 固定为 600px 宽（Word 按此像素显示）
         var canvas = document.createElement('canvas');
-        canvas.width = canvasW;
-        canvas.height = canvasH;
+        canvas.width = outW;
+        canvas.height = outH;
         var ctx = canvas.getContext('2d');
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvasW, canvasH);
-        ctx.drawImage(img, 0, 0, canvasW, canvasH);
+        ctx.fillRect(0, 0, outW, outH);
+        ctx.drawImage(img, 0, 0, outW, outH);
         resolve(canvas.toDataURL('image/png'));
       };
       img.onerror = function() { reject(new Error('SVG转PNG失败')); };
@@ -296,7 +302,7 @@ window.WordExporter = (function() {
       for (var idx = 0; idx < result.mermaidBlocks.length; idx++) {
         var png = await renderOneMermaid(result.mermaidBlocks[idx]);
         var tag = png
-          ? '<div style="text-align:center;margin:16px 0;"><img src="' + png + '" width="16cm" style="border:1px solid #e2e8f0;" /></div>'
+          ? '<div style="text-align:center;margin:16px 0;"><img src="' + png + '" style="border:1px solid #e2e8f0;" /></div>'
           : FALLBACK;
         bodyHtml = bodyHtml.replace('<!--MM_' + idx + '-->', tag);
         if (png) renderedCount++;
