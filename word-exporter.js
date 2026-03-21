@@ -1,8 +1,6 @@
 /**
  * word-exporter.js — Markdown → Word (.doc) 导出模块
- * 使用 Word-compatible HTML + XML namespace 生成 .doc 文件
- * Mermaid 图表会先渲染为 SVG → PNG 图片再嵌入 Word
- * 零依赖（需页面已加载 Mermaid CDN），浏览器端直接运行
+ * Mermaid 图表渲染为图片嵌入 Word，带超时保护
  */
 window.WordExporter = (function() {
 
@@ -10,7 +8,6 @@ window.WordExporter = (function() {
     return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
 
-  // 行内格式（Word 版本）
   function inline(t) {
     t = t.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<p style="text-align:center"><img src="$2" alt="$1" style="max-width:100%"/></p>');
     t = t.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" style="color:#2563eb;">$1</a>');
@@ -21,7 +18,6 @@ window.WordExporter = (function() {
     return t;
   }
 
-  // 表格
   function table(lines) {
     var hdr = lines[0].replace(/^\||\|$/g,'').split('|').map(function(c){return c.trim();});
     var rows = lines.slice(2).map(function(l){return l.replace(/^\||\|$/g,'').split('|').map(function(c){return c.trim();});});
@@ -31,7 +27,7 @@ window.WordExporter = (function() {
       h += '<th style="background:#1e40af;color:#fff;padding:8px 12px;text-align:left;font-weight:bold;border:1px solid #93c5fd;">'+inline(c)+'</th>';
     });
     h += '</tr></thead><tbody>';
-    rows.forEach(function(r,ri){
+    rows.forEach(function(r){
       h += '<tr>';
       r.forEach(function(c){
         h += '<td style="padding:6px 12px;border:1px solid #cbd5e1;">'+inline(c)+'</td>';
@@ -42,7 +38,6 @@ window.WordExporter = (function() {
     return h;
   }
 
-  // Alerts
   var ALERTS = {
     NOTE:      {icon:'ℹ️',  bd:'#3b82f6', title:'NOTE'},
     TIP:       {icon:'💡', bd:'#22c55e', title:'TIP'},
@@ -65,88 +60,71 @@ window.WordExporter = (function() {
       '<p style="margin:0;color:#334155;">'+body+'</p></td></tr></table>';
   }
 
-  // ─── SVG → PNG 转换 ───
-  function svgToPng(svgText, scale) {
-    scale = scale || 2;
+  // ─── 带超时的 Promise ───
+  function withTimeout(promise, ms) {
     return new Promise(function(resolve, reject) {
-      // 创建临时 div 获取 SVG 尺寸
+      var timer = setTimeout(function() { reject(new Error('超时')); }, ms);
+      promise.then(function(v) { clearTimeout(timer); resolve(v); })
+             .catch(function(e) { clearTimeout(timer); reject(e); });
+    });
+  }
+
+  // ─── SVG → PNG（带超时） ───
+  function svgToPng(svgText) {
+    return new Promise(function(resolve, reject) {
       var tmp = document.createElement('div');
       tmp.innerHTML = svgText;
       var svgEl = tmp.querySelector('svg');
-      if (!svgEl) { reject(new Error('无法解析 SVG')); return; }
+      if (!svgEl) { reject(new Error('无法解析SVG')); return; }
 
-      // 获取尺寸
-      var w = parseFloat(svgEl.getAttribute('width')) || svgEl.viewBox.baseVal.width || 800;
-      var h = parseFloat(svgEl.getAttribute('height')) || svgEl.viewBox.baseVal.height || 400;
+      var w = parseFloat(svgEl.getAttribute('width')) || 800;
+      var h = parseFloat(svgEl.getAttribute('height')) || 400;
+      if (!svgEl.getAttribute('viewBox')) svgEl.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
 
-      // 确保有 viewBox
-      if (!svgEl.getAttribute('viewBox')) {
-        svgEl.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
-      }
-
-      // 设置白色背景
+      // 白底
       var rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
       rect.setAttribute('width', '100%');
       rect.setAttribute('height', '100%');
       rect.setAttribute('fill', '#ffffff');
       svgEl.insertBefore(rect, svgEl.firstChild);
 
-      // 转为 data URL
       var svgData = new XMLSerializer().serializeToString(svgEl);
-      var svgBlob = new Blob([svgData], {type: 'image/svg+xml;charset=utf-8'});
-      var url = URL.createObjectURL(svgBlob);
+      var url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgData);
 
       var img = new Image();
       img.onload = function() {
         var canvas = document.createElement('canvas');
-        canvas.width = w * scale;
-        canvas.height = h * scale;
+        canvas.width = w * 1.5;
+        canvas.height = h * 1.5;
         var ctx = canvas.getContext('2d');
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        URL.revokeObjectURL(url);
         resolve(canvas.toDataURL('image/png'));
       };
-      img.onerror = function() {
-        URL.revokeObjectURL(url);
-        reject(new Error('SVG 转 PNG 失败'));
-      };
+      img.onerror = function() { reject(new Error('SVG转PNG失败')); };
       img.src = url;
     });
   }
 
-  // ─── Mermaid 渲染 ───
+  // ─── 单个 Mermaid 渲染（3秒超时）───
   var mermaidId = 0;
-  function renderMermaid(code) {
-    return new Promise(function(resolve) {
-      if (typeof mermaid === 'undefined') {
-        resolve(null); // Mermaid 未加载，返回 null
-        return;
-      }
-      var id = 'word-mermaid-' + (mermaidId++);
-      try {
-        // Mermaid v10+ API
-        if (mermaid.render) {
-          mermaid.render(id, code).then(function(result) {
-            resolve(result.svg);
-          }).catch(function() {
-            resolve(null);
-          });
-        } else {
-          resolve(null);
-        }
-      } catch(e) {
-        resolve(null);
-      }
+  function renderOneMermaid(code) {
+    if (typeof mermaid === 'undefined' || !mermaid.render) {
+      return Promise.resolve(null);
+    }
+    var id = 'wm-' + (mermaidId++);
+    var task = mermaid.render(id, code).then(function(r) {
+      return svgToPng(r.svg);
     });
+    return withTimeout(task, 3000).catch(function() { return null; });
   }
 
   // ─── 主转换 ───
   function convertForWord(md) {
     var lines = md.split('\n'), out = [], toc = [];
     var hCount = 0, inList = false, listType = '';
-    var mermaidBlocks = []; // 收集 mermaid 代码块及其占位符
+    var mermaidBlocks = [];
 
     function closeList() {
       if(inList) { out.push(listType==='ol'?'</ol>':'</ul>'); inList = false; }
@@ -156,13 +134,8 @@ window.WordExporter = (function() {
     while(i < lines.length) {
       var line = lines[i], tr = line.trimEnd();
       if(tr==='') { i++; continue; }
-      if(/^---+$/.test(tr)||/^\*\*\*+$/.test(tr)) {
-        closeList();
-        out.push('<hr style="border:none;border-top:2px solid #e2e8f0;margin:20px 0;"/>');
-        i++; continue;
-      }
+      if(/^---+$/.test(tr)||/^\*\*\*+$/.test(tr)) { closeList(); out.push('<hr style="border:none;border-top:2px solid #e2e8f0;margin:20px 0;"/>'); i++; continue; }
 
-      // 代码块
       if(/^```/.test(tr)) {
         closeList();
         var lang = tr.replace(/^```\s*/,'').trim(), code = [];
@@ -170,19 +143,17 @@ window.WordExporter = (function() {
         while(i<lines.length && !/^```\s*$/.test(lines[i].trimEnd())) { code.push(lines[i]); i++; }
         i++;
         if(lang==='mermaid') {
-          // 插入占位符，稍后异步替换为图片
-          var placeholder = '<!--MERMAID_PLACEHOLDER_' + mermaidBlocks.length + '-->';
+          var ph = '<!--MM_' + mermaidBlocks.length + '-->';
           mermaidBlocks.push(code.join('\n'));
-          out.push(placeholder);
+          out.push(ph);
         } else {
-          out.push('<pre style="background:#1e293b;color:#e2e8f0;padding:16px;border-radius:8px;margin:12px 0;font-family:Consolas,\'Courier New\',monospace;font-size:9pt;line-height:1.6;overflow-x:auto;white-space:pre-wrap;">');
+          out.push('<pre style="background:#1e293b;color:#e2e8f0;padding:16px;border-radius:8px;margin:12px 0;font-family:Consolas,\'Courier New\',monospace;font-size:9pt;line-height:1.6;white-space:pre-wrap;">');
           out.push(esc(code.join('\n')));
           out.push('</pre>');
         }
         continue;
       }
 
-      // GitHub Alert
       if(/^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/.test(tr)) {
         closeList();
         var blines = [tr]; i++;
@@ -192,7 +163,6 @@ window.WordExporter = (function() {
         continue;
       }
 
-      // 普通引用
       if(/^>\s/.test(tr)) {
         closeList();
         var blines = [tr]; i++;
@@ -202,7 +172,6 @@ window.WordExporter = (function() {
         continue;
       }
 
-      // 表格
       if(/^\|/.test(tr) && i+1<lines.length && /^\|[\s\-:|]+\|/.test(lines[i+1].trimEnd())) {
         closeList();
         var tlines = [];
@@ -211,7 +180,6 @@ window.WordExporter = (function() {
         continue;
       }
 
-      // 标题
       var hm = tr.match(/^(#{1,6})\s+(.+)$/);
       if(hm) {
         closeList();
@@ -230,31 +198,26 @@ window.WordExporter = (function() {
         i++; continue;
       }
 
-      // 有序列表
       if(/^\d+\.\s/.test(tr)) {
         if(!inList||listType!=='ol') { closeList(); out.push('<ol style="padding-left:24px;margin:8px 0;color:#334155;">'); inList=true; listType='ol'; }
         out.push('<li style="margin:4px 0;">'+inline(tr.replace(/^\d+\.\s/,''))+'</li>');
         i++; continue;
       }
 
-      // 无序列表
       if(/^[-*+]\s/.test(tr)) {
         if(!inList||listType!=='ul') { closeList(); out.push('<ul style="padding-left:24px;margin:8px 0;color:#334155;">'); inList=true; listType='ul'; }
         out.push('<li style="margin:4px 0;">'+inline(tr.replace(/^[-*+]\s/,''))+'</li>');
         i++; continue;
       }
 
-      // 段落
       closeList();
       out.push('<p style="margin:8px 0;color:#334155;line-height:1.8;">'+inline(tr)+'</p>');
       i++;
     }
     closeList();
-
     return { html: out.join('\n'), toc: toc, headings: hCount, mermaidBlocks: mermaidBlocks };
   }
 
-  // 目录
   function buildToc(items) {
     if(!items.length) return '';
     var h = '<div style="border:1px solid #e2e8f0;padding:20px;margin:20px 0;">';
@@ -267,7 +230,10 @@ window.WordExporter = (function() {
     return h+'</ol></div>';
   }
 
-  // ─── 异步生成 Word HTML（含 Mermaid 图片渲染）───
+  var FALLBACK = '<div style="border:1px solid #e2e8f0;padding:16px;margin:12px 0;text-align:center;color:#64748b;">' +
+    '<p style="margin:0;font-style:italic;">📊 Mermaid 图表（请在 HTML 版本中查看）</p></div>';
+
+  // ─── 生成 Word HTML（整体 10 秒超时保护）───
   async function generateWord(markdown, title) {
     var result = convertForWord(markdown);
     var tocHtml = buildToc(result.toc);
@@ -278,87 +244,84 @@ window.WordExporter = (function() {
       title = tm ? tm[1].replace(/[*_`]/g,'') : '文档';
     }
 
-    // 初始化 Mermaid
-    if (typeof mermaid !== 'undefined' && result.mermaidBlocks.length > 0) {
-      try {
-        mermaid.initialize({
-          startOnLoad: false,
-          theme: 'default',
-          themeVariables: {
-            primaryColor: '#dbeafe',
-            primaryTextColor: '#1e293b',
-            primaryBorderColor: '#3b82f6',
-            lineColor: '#64748b',
-            secondaryColor: '#f0f9ff',
-            tertiaryColor: '#f8fafc',
-            fontFamily: 'Microsoft YaHei, PingFang SC, sans-serif'
-          }
-        });
-      } catch(e) { /* ignore init errors */ }
-    }
-
-    // 并行渲染所有 Mermaid 图表（大幅提升速度）
     var bodyHtml = result.html;
-    if (result.mermaidBlocks.length > 0) {
-      var renderTasks = result.mermaidBlocks.map(function(code, idx) {
-        return (async function() {
-          try {
-            var svgText = await renderMermaid(code);
-            if (svgText) {
-              var pngDataUrl = await svgToPng(svgText, 1.5);
-              return '<div style="text-align:center;margin:16px 0;">' +
-                '<img src="' + pngDataUrl + '" style="max-width:100%;border:1px solid #e2e8f0;" />' +
-                '</div>';
-            }
-          } catch(e) { console.warn('Mermaid #' + idx + ' 渲染失败:', e); }
-          return '<div style="border:1px solid #e2e8f0;padding:16px;margin:12px 0;text-align:center;color:#64748b;">' +
-            '<p style="margin:0;font-style:italic;">📊 Mermaid 图表（渲染失败，请在 HTML 版本中查看）</p></div>';
-        })();
-      });
-      var imgTags = await Promise.all(renderTasks);
-      imgTags.forEach(function(tag, idx) {
-        bodyHtml = bodyHtml.replace('<!--MERMAID_PLACEHOLDER_' + idx + '-->', tag);
-      });
+    var renderedCount = 0;
+
+    // 只在 Mermaid 库已加载时才尝试渲染
+    if (result.mermaidBlocks.length > 0 && typeof mermaid !== 'undefined') {
+      try {
+        mermaid.initialize({ startOnLoad: false, theme: 'default',
+          themeVariables: { primaryColor:'#dbeafe', primaryTextColor:'#1e293b',
+            primaryBorderColor:'#3b82f6', lineColor:'#64748b',
+            fontFamily:'Microsoft YaHei,PingFang SC,sans-serif' }
+        });
+      } catch(e) {}
+
+      // 逐个渲染（mermaid.render 不支持真正并行），每个 3 秒超时
+      for (var idx = 0; idx < result.mermaidBlocks.length; idx++) {
+        var png = await renderOneMermaid(result.mermaidBlocks[idx]);
+        var tag = png
+          ? '<div style="text-align:center;margin:16px 0;"><img src="' + png + '" style="max-width:100%;border:1px solid #e2e8f0;" /></div>'
+          : FALLBACK;
+        bodyHtml = bodyHtml.replace('<!--MM_' + idx + '-->', tag);
+        if (png) renderedCount++;
+      }
+    } else {
+      // Mermaid 未加载，直接用占位符
+      for (var idx = 0; idx < result.mermaidBlocks.length; idx++) {
+        bodyHtml = bodyHtml.replace('<!--MM_' + idx + '-->', FALLBACK);
+      }
     }
 
-    // 组装完整 Word HTML
     var html =
       '<html xmlns:o="urn:schemas-microsoft-com:office:office" '+
       'xmlns:w="urn:schemas-microsoft-com:office:word" '+
       'xmlns="http://www.w3.org/TR/REC-html40">\n'+
-      '<head>\n'+
-      '<meta charset="UTF-8">\n'+
+      '<head>\n<meta charset="UTF-8">\n'+
       '<meta http-equiv="Content-Type" content="text/html; charset=utf-8">\n'+
       '<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View>'+
       '<w:Zoom>100</w:Zoom><w:DoNotOptimizeForBrowser/></w:WordDocument></xml><![endif]-->\n'+
-      '<style>\n'+
-      '  @page { size: A4; margin: 2.5cm 2cm 2cm 2cm; }\n'+
-      '  body { font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; font-size: 10.5pt; color: #1e293b; line-height: 1.8; }\n'+
-      '  table { page-break-inside: auto; }\n'+
-      '  tr { page-break-inside: avoid; page-break-after: auto; }\n'+
-      '  pre { page-break-inside: avoid; }\n'+
-      '</style>\n'+
-      '</head>\n<body>\n'+
+      '<style>\n@page{size:A4;margin:2.5cm 2cm 2cm 2cm}\n'+
+      'body{font-family:"Microsoft YaHei","PingFang SC","Segoe UI",sans-serif;font-size:10.5pt;color:#1e293b;line-height:1.8}\n'+
+      'table{page-break-inside:auto}tr{page-break-inside:avoid}pre{page-break-inside:avoid}\n'+
+      '</style>\n</head>\n<body>\n'+
       '<div style="text-align:center;padding:40px 0 30px 0;border-bottom:3px solid #3b82f6;margin-bottom:24px;">\n'+
-      '  <h1 style="font-size:26pt;color:#1e3a5f;margin:0 0 8px 0;letter-spacing:1px;">'+esc(title)+'</h1>\n'+
-      '  <p style="color:#94a3b8;font-size:11pt;margin:0;">文档渲染 · '+today+'</p>\n'+
-      '</div>\n'+
-      tocHtml + '\n' +
-      bodyHtml + '\n' +
-      '<hr style="border:none;border-top:2px solid #e2e8f0;margin:30px 0;"/>\n' +
+      '<h1 style="font-size:26pt;color:#1e3a5f;margin:0 0 8px 0;letter-spacing:1px;">'+esc(title)+'</h1>\n'+
+      '<p style="color:#94a3b8;font-size:11pt;margin:0;">文档渲染 · '+today+'</p>\n</div>\n'+
+      tocHtml+'\n'+bodyHtml+'\n'+
+      '<hr style="border:none;border-top:2px solid #e2e8f0;margin:30px 0;"/>\n'+
       '<p style="text-align:center;color:#94a3b8;font-size:9pt;">'+esc(title)+' · 渲染于 '+today+'</p>\n'+
       '</body>\n</html>';
 
-    return {
-      html: html,
-      title: title,
-      stats: { headings: result.headings, tocItems: result.toc.length, mermaid: result.mermaidBlocks.length }
+    return { html: html, title: title,
+      stats: { headings: result.headings, tocItems: result.toc.length,
+               mermaid: result.mermaidBlocks.length, rendered: renderedCount }
     };
   }
 
-  // ─── 异步下载 ───
+  // ─── 下载（整体 10 秒超时）───
   async function download(markdown, title) {
-    var result = await generateWord(markdown, title);
+    var result;
+    try {
+      result = await withTimeout(generateWord(markdown, title), 10000);
+    } catch(e) {
+      // 超时：跳过所有图表，直接导出纯文本版
+      console.warn('Word 导出超时，跳过 Mermaid 图表');
+      var r = convertForWord(markdown);
+      var body = r.html;
+      for (var i = 0; i < r.mermaidBlocks.length; i++) {
+        body = body.replace('<!--MM_' + i + '-->', FALLBACK);
+      }
+      // 快速生成无图表版本
+      var today = new Date().toISOString().split('T')[0];
+      if(!title) { var tm = markdown.match(/^#\s+(.+)$/m); title = tm ? tm[1].replace(/[*_`]/g,'') : '文档'; }
+      var html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">\n'+
+        '<head><meta charset="UTF-8"><style>@page{size:A4;margin:2.5cm 2cm}body{font-family:"Microsoft YaHei",sans-serif;font-size:10.5pt;color:#1e293b;line-height:1.8}</style></head>\n<body>\n'+
+        '<div style="text-align:center;padding:40px 0 30px 0;border-bottom:3px solid #3b82f6;margin-bottom:24px;"><h1 style="font-size:26pt;color:#1e3a5f;">'+esc(title)+'</h1></div>\n'+
+        buildToc(r.toc)+'\n'+body+'\n</body></html>';
+      result = { html: html, title: title, stats: { headings: r.headings, tocItems: r.toc.length, mermaid: r.mermaidBlocks.length, rendered: 0 } };
+    }
+
     var blob = new Blob(['\ufeff' + result.html], { type: 'application/msword;charset=utf-8' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
@@ -371,8 +334,5 @@ window.WordExporter = (function() {
     return result;
   }
 
-  return {
-    generateWord: generateWord,
-    download: download
-  };
+  return { generateWord: generateWord, download: download };
 })();

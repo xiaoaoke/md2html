@@ -218,7 +218,7 @@
     showToast('📊 正在渲染 Mermaid 图表为图片...');
     try {
       var result = await WordExporter.download(currentMd, currentTitle || undefined);
-      var mermaidMsg = result.stats.mermaid > 0 ? ' (含 ' + result.stats.mermaid + ' 个图表)' : '';
+      var mermaidMsg = result.stats.mermaid > 0 ? ' (' + result.stats.rendered + '/' + result.stats.mermaid + ' 图表)' : '';
       showToast('📄 Word 已导出: ' + result.title + '.doc' + mermaidMsg);
     } catch(e) {
       showToast('❌ Word 导出失败: ' + e.message);
