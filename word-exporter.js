@@ -69,37 +69,72 @@ window.WordExporter = (function() {
     });
   }
 
-  // ─── SVG → PNG（带超时） ───
+  // ─── SVG → PNG（保持原始比例） ───
   function svgToPng(svgText) {
     return new Promise(function(resolve, reject) {
-      var tmp = document.createElement('div');
-      tmp.innerHTML = svgText;
-      var svgEl = tmp.querySelector('svg');
-      if (!svgEl) { reject(new Error('无法解析SVG')); return; }
+      // 挂载到 DOM 获取真实渲染尺寸
+      var container = document.createElement('div');
+      container.style.cssText = 'position:fixed;left:-9999px;top:-9999px;visibility:hidden;';
+      container.innerHTML = svgText;
+      document.body.appendChild(container);
 
-      var w = parseFloat(svgEl.getAttribute('width')) || 800;
-      var h = parseFloat(svgEl.getAttribute('height')) || 400;
-      if (!svgEl.getAttribute('viewBox')) svgEl.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+      var svgEl = container.querySelector('svg');
+      if (!svgEl) { document.body.removeChild(container); reject(new Error('无法解析SVG')); return; }
 
-      // 白底
+      // 从 viewBox 获取原始宽高比
+      var vb = svgEl.getAttribute('viewBox');
+      var vbW, vbH;
+      if (vb) {
+        var parts = vb.split(/[\s,]+/);
+        vbW = parseFloat(parts[2]);
+        vbH = parseFloat(parts[3]);
+      }
+
+      // 获取实际渲染尺寸
+      var bbox = svgEl.getBoundingClientRect();
+      var realW = bbox.width || vbW || 800;
+      var realH = bbox.height || vbH || 400;
+
+      // 如果 viewBox 存在且比例与渲染尺寸不同，优先使用 viewBox 比例
+      if (vbW && vbH && vbW > 0 && vbH > 0) {
+        var aspect = vbW / vbH;
+        realH = realW / aspect;
+      }
+
+      document.body.removeChild(container);
+
+      // 设置 SVG 为固定尺寸 + 白底
+      var tmp2 = document.createElement('div');
+      tmp2.innerHTML = svgText;
+      var svgEl2 = tmp2.querySelector('svg');
+      svgEl2.setAttribute('width', realW);
+      svgEl2.setAttribute('height', realH);
+      if (!svgEl2.getAttribute('viewBox') && vbW && vbH) {
+        svgEl2.setAttribute('viewBox', '0 0 ' + vbW + ' ' + vbH);
+      }
+
       var rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
       rect.setAttribute('width', '100%');
       rect.setAttribute('height', '100%');
       rect.setAttribute('fill', '#ffffff');
-      svgEl.insertBefore(rect, svgEl.firstChild);
+      svgEl2.insertBefore(rect, svgEl2.firstChild);
 
-      var svgData = new XMLSerializer().serializeToString(svgEl);
+      var svgData = new XMLSerializer().serializeToString(svgEl2);
       var url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgData);
+
+      var scale = 1.5;
+      var canvasW = Math.round(realW * scale);
+      var canvasH = Math.round(realH * scale);
 
       var img = new Image();
       img.onload = function() {
         var canvas = document.createElement('canvas');
-        canvas.width = w * 1.5;
-        canvas.height = h * 1.5;
+        canvas.width = canvasW;
+        canvas.height = canvasH;
         var ctx = canvas.getContext('2d');
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        ctx.fillRect(0, 0, canvasW, canvasH);
+        ctx.drawImage(img, 0, 0, canvasW, canvasH);
         resolve(canvas.toDataURL('image/png'));
       };
       img.onerror = function() { reject(new Error('SVG转PNG失败')); };
