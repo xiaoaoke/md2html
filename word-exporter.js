@@ -92,7 +92,7 @@ window.WordExporter = (function() {
 
       // 获取实际渲染尺寸，最小宽度 900px
       var bbox = svgEl.getBoundingClientRect();
-      var realW = Math.max(bbox.width || vbW || 800, 900);
+      var realW = Math.max(bbox.width || vbW || 680, 680);
       var realH = bbox.height || vbH || 400;
 
       // 按 viewBox 宽高比校正高度
@@ -296,7 +296,7 @@ window.WordExporter = (function() {
       for (var idx = 0; idx < result.mermaidBlocks.length; idx++) {
         var png = await renderOneMermaid(result.mermaidBlocks[idx]);
         var tag = png
-          ? '<div style="text-align:center;margin:16px 0;"><img src="' + png + '" style="max-width:100%;border:1px solid #e2e8f0;" /></div>'
+          ? '<div style="text-align:center;margin:16px 0;"><img src="' + png + '" width="100%" style="border:1px solid #e2e8f0;" /></div>'
           : FALLBACK;
         bodyHtml = bodyHtml.replace('<!--MM_' + idx + '-->', tag);
         if (png) renderedCount++;
