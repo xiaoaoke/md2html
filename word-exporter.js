@@ -90,12 +90,12 @@ window.WordExporter = (function() {
         vbH = parseFloat(parts[3]);
       }
 
-      // 获取实际渲染尺寸
+      // 获取实际渲染尺寸，最小宽度 900px
       var bbox = svgEl.getBoundingClientRect();
-      var realW = bbox.width || vbW || 800;
+      var realW = Math.max(bbox.width || vbW || 800, 900);
       var realH = bbox.height || vbH || 400;
 
-      // 如果 viewBox 存在且比例与渲染尺寸不同，优先使用 viewBox 比例
+      // 按 viewBox 宽高比校正高度
       if (vbW && vbH && vbW > 0 && vbH > 0) {
         var aspect = vbW / vbH;
         realH = realW / aspect;
@@ -122,7 +122,7 @@ window.WordExporter = (function() {
       var svgData = new XMLSerializer().serializeToString(svgEl2);
       var url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgData);
 
-      var scale = 1.5;
+      var scale = 2.5;
       var canvasW = Math.round(realW * scale);
       var canvasH = Math.round(realH * scale);
 
