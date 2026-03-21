@@ -296,7 +296,7 @@ window.WordExporter = (function() {
       for (var idx = 0; idx < result.mermaidBlocks.length; idx++) {
         var png = await renderOneMermaid(result.mermaidBlocks[idx]);
         var tag = png
-          ? '<div style="text-align:center;margin:16px 0;"><img src="' + png + '" width="100%" style="border:1px solid #e2e8f0;" /></div>'
+          ? '<div style="text-align:center;margin:16px 0;"><img src="' + png + '" width="16cm" style="border:1px solid #e2e8f0;" /></div>'
           : FALLBACK;
         bodyHtml = bodyHtml.replace('<!--MM_' + idx + '-->', tag);
         if (png) renderedCount++;
